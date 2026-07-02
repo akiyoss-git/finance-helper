@@ -1,6 +1,6 @@
 import React from 'react';
 import { Modal, Pressable, View } from 'react-native';
-import Animated, { FadeIn, FadeOut, ZoomIn } from 'react-native-reanimated';
+import Animated, { Easing, FadeIn, FadeOut, ZoomIn } from 'react-native-reanimated';
 import { AppText } from './AppText';
 import { Icon } from './Icon';
 import { radii, tint } from '@/theme/tokens';
@@ -38,12 +38,12 @@ export function ConfirmModal({
   return (
     <Modal transparent visible statusBarTranslucent animationType="none" onRequestClose={onCancel}>
       <Animated.View
-        entering={FadeIn.duration(150)}
-        exiting={FadeOut.duration(150)}
+        entering={FadeIn.duration(220).easing(Easing.out(Easing.quad))}
+        exiting={FadeOut.duration(180).easing(Easing.in(Easing.quad))}
         style={{ flex: 1, backgroundColor: colors.overlay, alignItems: 'center', justifyContent: 'center', padding: 32 }}
       >
         <Animated.View
-          entering={ZoomIn.springify().damping(18).stiffness(220)}
+          entering={ZoomIn.duration(240).easing(Easing.out(Easing.back(1.2)))}
           style={{
             width: '100%',
             backgroundColor: colors.surface,

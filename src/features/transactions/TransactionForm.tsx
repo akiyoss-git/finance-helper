@@ -8,6 +8,7 @@ import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { SelectField } from '@/components/ui/SelectField';
 import { PickerSheet } from '@/components/ui/PickerSheet';
 import { DateField } from '@/components/ui/DateField';
+import { WeekdayPicker } from '@/components/ui/WeekdayPicker';
 import { AmountKeypad } from '@/components/ui/AmountKeypad';
 import { Button } from '@/components/ui/Button';
 import { ConfirmModal } from '@/components/ui/ConfirmModal';
@@ -22,7 +23,7 @@ import { transactionsRepo } from '@/database/repositories/transactionsRepo';
 import { budgetsRepo } from '@/database/repositories/budgetsRepo';
 import { recurringRepo } from '@/database/repositories/recurringRepo';
 import { notifyBudgetExceeded, rescheduleNotifications } from '@/services/notifications';
-import { formatTyping, parseAmount } from '@/utils/money';
+import { formatMoney, formatTyping, parseAmount } from '@/utils/money';
 import { currencySymbol, FREQUENCIES } from '@/constants';
 import { currentMonthKey, nextRunAfter, todayISO } from '@/utils/dates';
 import { haptics } from '@/hooks/useHaptics';
@@ -54,6 +55,7 @@ export function TransactionForm({ existing, initialType, initialCategoryId }: Tr
   const [comment, setComment] = useState(existing?.comment ?? '');
   const [recurring, setRecurring] = useState(false);
   const [frequency, setFrequency] = useState<Frequency>('monthly');
+  const [weekdays, setWeekdays] = useState<number[]>([]);
   const [categoryOpen, setCategoryOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
@@ -91,13 +93,11 @@ export function TransactionForm({ existing, initialType, initialCategoryId }: Tr
     if (!categoryId) {
       haptics.error();
       showToast(t.tx_select_category, 'error');
-      setCategoryOpen(true);
       return;
     }
     if (!accountId) {
       haptics.error();
       showToast(t.tx_select_account, 'error');
-      setAccountOpen(true);
       return;
     }
     if (saving) return;
@@ -115,13 +115,15 @@ export function TransactionForm({ existing, initialType, initialCategoryId }: Tr
       } else {
         let recurringId: string | null = null;
         if (recurring) {
+          const templateWeekdays = frequency === 'weekly' && weekdays.length > 0 ? weekdays : null;
           recurringId = await recurringRepo.create({
             templateType: type,
             amount,
             categoryId,
             accountId,
             frequency,
-            nextRunDate: todayISO() === date ? nextRunAfter(date, frequency) : date,
+            nextRunDate: todayISO() === date ? nextRunAfter(date, frequency, templateWeekdays) : date,
+            weekdays: templateWeekdays,
             comment: comment.trim() || null,
           });
           rescheduleNotifications().catch(() => undefined);
@@ -242,7 +244,7 @@ export function TransactionForm({ existing, initialType, initialCategoryId }: Tr
             onPress={() => setCategoryOpen(true)}
           />
           <SelectField
-            valueLabel={account ? account.name : null}
+            valueLabel={account ? `${account.name} · ${formatMoney(account.balance, symbol)}` : null}
             placeholder={t.tx_select_account}
             icon={account?.icon ?? 'CreditCard'}
             iconColor={account?.color ?? colors.textMuted}
@@ -300,7 +302,7 @@ export function TransactionForm({ existing, initialType, initialCategoryId }: Tr
               />
             </View>
             {recurring ? (
-              <View style={{ paddingBottom: 10 }}>
+              <View style={{ paddingBottom: 10, gap: 10 }}>
                 <SegmentedControl<Frequency>
                   options={FREQUENCIES.map((f) => ({
                     value: f,
@@ -310,6 +312,7 @@ export function TransactionForm({ existing, initialType, initialCategoryId }: Tr
                   value={frequency}
                   onChange={setFrequency}
                 />
+                {frequency === 'weekly' ? <WeekdayPicker value={weekdays} onChange={setWeekdays} /> : null}
               </View>
             ) : null}
           </View>
@@ -350,7 +353,13 @@ export function TransactionForm({ existing, initialType, initialCategoryId }: Tr
         visible={accountOpen}
         onClose={() => setAccountOpen(false)}
         title={t.tx_select_account}
-        options={(accounts ?? []).map((a) => ({ id: a.id, label: a.name, icon: a.icon, color: a.color }))}
+        options={(accounts ?? []).map((a) => ({
+          id: a.id,
+          label: a.name,
+          sublabel: formatMoney(a.balance, currencySymbol(a.currency)),
+          icon: a.icon,
+          color: a.color,
+        }))}
         selectedId={accountId}
         onSelect={setAccountId}
       />

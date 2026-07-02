@@ -1,4 +1,4 @@
-import { getDb } from '../client';
+import { withDb } from '../client';
 import { uid } from '@/utils/uid';
 import { invalidateDb } from '@/store/dbVersion';
 import type { Category, CategoryType } from '@/types';
@@ -38,76 +38,81 @@ export interface CategoryInput {
 }
 
 export const categoriesRepo = {
-  async list(type?: CategoryType, includeArchived = false): Promise<Category[]> {
-    const db = await getDb();
-    const where: string[] = [];
-    const params: string[] = [];
-    if (type) {
-      where.push('type = ?');
-      params.push(type);
-    }
-    if (!includeArchived) where.push('is_archived = 0');
-    const rows = await db.getAllAsync<CategoryRow>(
-      `SELECT * FROM categories ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY sort_order ASC, name ASC`,
-      params,
-    );
-    return rows.map(mapRow);
+  list(type?: CategoryType, includeArchived = false): Promise<Category[]> {
+    return withDb(async (db) => {
+      const where: string[] = [];
+      const params: string[] = [];
+      if (type) {
+        where.push('type = ?');
+        params.push(type);
+      }
+      if (!includeArchived) where.push('is_archived = 0');
+      const rows = await db.getAllAsync<CategoryRow>(
+        `SELECT * FROM categories ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY sort_order ASC, name ASC`,
+        params,
+      );
+      return rows.map(mapRow);
+    });
   },
 
-  async getById(id: string): Promise<Category | null> {
-    const db = await getDb();
-    const row = await db.getFirstAsync<CategoryRow>('SELECT * FROM categories WHERE id = ?', [id]);
-    return row ? mapRow(row) : null;
+  getById(id: string): Promise<Category | null> {
+    return withDb(async (db) => {
+      const row = await db.getFirstAsync<CategoryRow>('SELECT * FROM categories WHERE id = ?', [id]);
+      return row ? mapRow(row) : null;
+    });
   },
 
-  async findByName(name: string, type: CategoryType): Promise<Category | null> {
-    const db = await getDb();
-    const row = await db.getFirstAsync<CategoryRow>(
-      'SELECT * FROM categories WHERE name = ? AND type = ? LIMIT 1',
-      [name, type],
-    );
-    return row ? mapRow(row) : null;
+  findByName(name: string, type: CategoryType): Promise<Category | null> {
+    return withDb(async (db) => {
+      const row = await db.getFirstAsync<CategoryRow>(
+        'SELECT * FROM categories WHERE name = ? AND type = ? LIMIT 1',
+        [name, type],
+      );
+      return row ? mapRow(row) : null;
+    });
   },
 
   async create(input: CategoryInput): Promise<string> {
-    const db = await getDb();
     const id = uid();
-    const orderRow = await db.getFirstAsync<{ m: number | null }>('SELECT MAX(sort_order) AS m FROM categories');
-    await db.runAsync(
-      `INSERT INTO categories (id, name, type, icon, color, budget_limit, is_custom, is_archived, sort_order)
-       VALUES (?, ?, ?, ?, ?, ?, 1, 0, ?)`,
-      [id, input.name, input.type, input.icon, input.color, input.budgetLimit, (orderRow?.m ?? 0) + 1],
-    );
+    await withDb(async (db) => {
+      const orderRow = await db.getFirstAsync<{ m: number | null }>('SELECT MAX(sort_order) AS m FROM categories');
+      await db.runAsync(
+        `INSERT INTO categories (id, name, type, icon, color, budget_limit, is_custom, is_archived, sort_order)
+         VALUES (?, ?, ?, ?, ?, ?, 1, 0, ?)`,
+        [id, input.name, input.type, input.icon, input.color, input.budgetLimit, (orderRow?.m ?? 0) + 1],
+      );
+    });
     invalidateDb();
     return id;
   },
 
   async update(id: string, input: CategoryInput): Promise<void> {
-    const db = await getDb();
-    await db.runAsync(
-      'UPDATE categories SET name = ?, type = ?, icon = ?, color = ?, budget_limit = ? WHERE id = ?',
-      [input.name, input.type, input.icon, input.color, input.budgetLimit, id],
+    await withDb((db) =>
+      db.runAsync(
+        'UPDATE categories SET name = ?, type = ?, icon = ?, color = ?, budget_limit = ? WHERE id = ?',
+        [input.name, input.type, input.icon, input.color, input.budgetLimit, id],
+      ),
     );
     invalidateDb();
   },
 
   async setArchived(id: string, archived: boolean): Promise<void> {
-    const db = await getDb();
-    await db.runAsync('UPDATE categories SET is_archived = ? WHERE id = ?', [archived ? 1 : 0, id]);
+    await withDb((db) => db.runAsync('UPDATE categories SET is_archived = ? WHERE id = ?', [archived ? 1 : 0, id]));
     invalidateDb();
   },
 
-  async usageCount(id: string): Promise<number> {
-    const db = await getDb();
-    const row = await db.getFirstAsync<{ n: number }>(
-      'SELECT COUNT(*) AS n FROM transactions WHERE category_id = ?',
-      [id],
-    );
-    const rec = await db.getFirstAsync<{ n: number }>(
-      'SELECT COUNT(*) AS n FROM recurring_transactions WHERE category_id = ?',
-      [id],
-    );
-    return (row?.n ?? 0) + (rec?.n ?? 0);
+  usageCount(id: string): Promise<number> {
+    return withDb(async (db) => {
+      const tx = await db.getFirstAsync<{ n: number }>(
+        'SELECT COUNT(*) AS n FROM transactions WHERE category_id = ?',
+        [id],
+      );
+      const rec = await db.getFirstAsync<{ n: number }>(
+        'SELECT COUNT(*) AS n FROM recurring_transactions WHERE category_id = ?',
+        [id],
+      );
+      return (tx?.n ?? 0) + (rec?.n ?? 0);
+    });
   },
 
   /** Deletes a custom, unused category. Returns false when it is in use or not custom. */
@@ -115,9 +120,10 @@ export const categoriesRepo = {
     const cat = await this.getById(id);
     if (!cat || !cat.isCustom) return false;
     if ((await this.usageCount(id)) > 0) return false;
-    const db = await getDb();
-    await db.runAsync('DELETE FROM budget_categories WHERE category_id = ?', [id]);
-    await db.runAsync('DELETE FROM categories WHERE id = ?', [id]);
+    await withDb(async (db) => {
+      await db.runAsync('DELETE FROM budget_categories WHERE category_id = ?', [id]);
+      await db.runAsync('DELETE FROM categories WHERE id = ?', [id]);
+    });
     invalidateDb();
     return true;
   },

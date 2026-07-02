@@ -56,6 +56,7 @@ export const ru = {
   home_used: 'исп.',
   home_my_accounts: 'МОИ СЧЕТА',
   home_upcoming: 'Ближайший платёж',
+  home_credits: 'КРЕДИТЫ',
   home_total: 'Всего',
   home_week_short: 'Н',
   home_empty_title: 'Начните вести бюджет',
@@ -97,6 +98,9 @@ export const ru = {
   stats_per_day_label: 'в день',
   stats_compare_with: (m: string) => `Сравнение с ${m}`,
   stats_empty: 'Недостаточно данных для статистики',
+  stats_income_by_category: 'Доходы по категориям',
+  stats_expense_by_category: 'Расходы по категориям',
+  stats_category_totals: 'ИТОГИ ПО КАТЕГОРИЯМ',
 
   // Planning
   planning_title: 'Бюджет',
@@ -110,6 +114,7 @@ export const ru = {
   planning_recurring: 'Повторяющиеся платежи',
   planning_sections: 'ПЛАНИРОВАНИЕ',
   planning_income_sheet_title: 'Ожидаемый доход месяца',
+  planning_actual_income: (fact: string, pct: number) => `Получено ${fact} · ${pct}% плана`,
   planning_no_limit: 'без лимита',
 
   // Budget limits screen
@@ -261,6 +266,12 @@ export const ru = {
   recurring_start_date: 'ДАТА НАЧАЛА',
   recurring_active: 'Активна',
   recurring_paused: 'Приостановлена',
+  recurring_weekdays: 'Дни недели',
+  recurring_total_debt: 'Общая сумма долга',
+  recurring_end_date: 'Дата окончания платежей',
+  credit_paid_left: (left: string) => `Осталось ${left}`,
+  credit_until: (d: string) => `до ${d}`,
+  weekday_short: ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'],
   recurring_daily: 'Ежедневно',
   recurring_weekly: 'Еженедельно',
   recurring_monthly: 'Ежемесячно',

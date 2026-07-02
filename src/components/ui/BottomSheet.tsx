@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Keyboard, KeyboardAvoidingView, Modal, Platform, Pressable, View } from 'react-native';
-import Animated, { FadeIn, FadeOut, SlideInDown, SlideOutDown } from 'react-native-reanimated';
+import Animated, { Easing, FadeIn, FadeOut, SlideInDown, SlideOutDown } from 'react-native-reanimated';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppText } from './AppText';
 import { radii } from '@/theme/tokens';
@@ -25,7 +25,7 @@ export function BottomSheet({ visible, onClose, title, children }: BottomSheetPr
       return;
     }
     // Keep the modal mounted briefly so the exit animation can play.
-    const timer = setTimeout(() => setMounted(false), 240);
+    const timer = setTimeout(() => setMounted(false), 260);
     return () => clearTimeout(timer);
   }, [visible]);
 
@@ -37,8 +37,8 @@ export function BottomSheet({ visible, onClose, title, children }: BottomSheetPr
         <View style={{ flex: 1, justifyContent: 'flex-end' }}>
           {visible ? (
             <Animated.View
-              entering={FadeIn.duration(180)}
-              exiting={FadeOut.duration(180)}
+              entering={FadeIn.duration(240).easing(Easing.out(Easing.quad))}
+              exiting={FadeOut.duration(200).easing(Easing.in(Easing.quad))}
               style={{ position: 'absolute', top: 0, bottom: 0, left: 0, right: 0, backgroundColor: colors.overlay }}
             >
               <Pressable style={{ flex: 1 }} onPress={() => { Keyboard.dismiss(); onClose(); }} />
@@ -46,8 +46,8 @@ export function BottomSheet({ visible, onClose, title, children }: BottomSheetPr
           ) : null}
           {visible ? (
             <Animated.View
-              entering={SlideInDown.springify().damping(19).stiffness(180)}
-              exiting={SlideOutDown.duration(200)}
+              entering={SlideInDown.duration(320).easing(Easing.out(Easing.cubic))}
+              exiting={SlideOutDown.duration(220).easing(Easing.in(Easing.cubic))}
               style={{
                 backgroundColor: colors.background,
                 borderTopLeftRadius: radii.sheet,

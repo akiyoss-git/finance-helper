@@ -1,4 +1,4 @@
-import { getDb } from '../client';
+import { withDb } from '../client';
 import { uid } from '@/utils/uid';
 import { invalidateDb } from '@/store/dbVersion';
 import { nextRunAfter, todayISO } from '@/utils/dates';
@@ -13,12 +13,29 @@ interface RecurringRow {
   account_id: string;
   frequency: Frequency;
   next_run_date: string;
+  weekdays: string | null;
+  total_debt: number | null;
+  end_date: string | null;
   comment: string | null;
   is_active: number;
   category_name?: string;
   category_icon?: string;
   category_color?: string;
   account_name?: string;
+}
+
+function parseWeekdays(raw: string | null): number[] | null {
+  if (!raw) return null;
+  const days = raw
+    .split(',')
+    .map((s) => Number.parseInt(s, 10))
+    .filter((n) => Number.isInteger(n) && n >= 0 && n <= 6);
+  return days.length > 0 ? days : null;
+}
+
+function serializeWeekdays(weekdays: number[] | null | undefined): string | null {
+  if (!weekdays || weekdays.length === 0) return null;
+  return [...new Set(weekdays)].sort((a, b) => a - b).join(',');
 }
 
 function mapRow(row: RecurringRow): RecurringTransaction {
@@ -30,6 +47,9 @@ function mapRow(row: RecurringRow): RecurringTransaction {
     accountId: row.account_id,
     frequency: row.frequency,
     nextRunDate: row.next_run_date,
+    weekdays: parseWeekdays(row.weekdays),
+    totalDebt: row.total_debt,
+    endDate: row.end_date,
     comment: row.comment,
     isActive: row.is_active === 1,
   };
@@ -59,62 +79,72 @@ export interface RecurringInput {
   accountId: string;
   frequency: Frequency;
   nextRunDate: string;
+  weekdays?: number[] | null;
+  totalDebt?: number | null;
+  endDate?: string | null;
   comment: string | null;
 }
 
 export const recurringRepo = {
-  async list(): Promise<RecurringListItem[]> {
-    const db = await getDb();
-    const rows = await db.getAllAsync<RecurringRow>(`${JOINED} ORDER BY r.is_active DESC, r.next_run_date ASC`);
-    return rows.map(mapListItem);
+  list(): Promise<RecurringListItem[]> {
+    return withDb(async (db) => {
+      const rows = await db.getAllAsync<RecurringRow>(`${JOINED} ORDER BY r.is_active DESC, r.next_run_date ASC`);
+      return rows.map(mapListItem);
+    });
   },
 
-  async getById(id: string): Promise<RecurringListItem | null> {
-    const db = await getDb();
-    const row = await db.getFirstAsync<RecurringRow>(`${JOINED} WHERE r.id = ?`, [id]);
-    return row ? mapListItem(row) : null;
+  getById(id: string): Promise<RecurringListItem | null> {
+    return withDb(async (db) => {
+      const row = await db.getFirstAsync<RecurringRow>(`${JOINED} WHERE r.id = ?`, [id]);
+      return row ? mapListItem(row) : null;
+    });
   },
 
   async create(input: RecurringInput): Promise<string> {
-    const db = await getDb();
     const id = uid();
-    await db.runAsync(
-      `INSERT INTO recurring_transactions (id, template_type, amount, category_id, account_id, frequency, next_run_date, comment, is_active)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1)`,
-      [id, input.templateType, input.amount, input.categoryId, input.accountId, input.frequency, input.nextRunDate, input.comment],
+    await withDb((db) =>
+      db.runAsync(
+        `INSERT INTO recurring_transactions (id, template_type, amount, category_id, account_id, frequency, next_run_date, weekdays, total_debt, end_date, comment, is_active)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)`,
+        [id, input.templateType, input.amount, input.categoryId, input.accountId, input.frequency,
+          input.nextRunDate, serializeWeekdays(input.weekdays), input.totalDebt ?? null, input.endDate ?? null, input.comment],
+      ),
     );
     invalidateDb();
     return id;
   },
 
   async update(id: string, input: RecurringInput): Promise<void> {
-    const db = await getDb();
-    await db.runAsync(
-      `UPDATE recurring_transactions SET template_type = ?, amount = ?, category_id = ?, account_id = ?, frequency = ?, next_run_date = ?, comment = ?
-       WHERE id = ?`,
-      [input.templateType, input.amount, input.categoryId, input.accountId, input.frequency, input.nextRunDate, input.comment, id],
+    await withDb((db) =>
+      db.runAsync(
+        `UPDATE recurring_transactions SET template_type = ?, amount = ?, category_id = ?, account_id = ?, frequency = ?, next_run_date = ?, weekdays = ?, total_debt = ?, end_date = ?, comment = ?
+         WHERE id = ?`,
+        [input.templateType, input.amount, input.categoryId, input.accountId, input.frequency,
+          input.nextRunDate, serializeWeekdays(input.weekdays), input.totalDebt ?? null, input.endDate ?? null, input.comment, id],
+      ),
     );
     invalidateDb();
   },
 
   async setActive(id: string, active: boolean): Promise<void> {
-    const db = await getDb();
-    await db.runAsync('UPDATE recurring_transactions SET is_active = ? WHERE id = ?', [active ? 1 : 0, id]);
+    await withDb((db) => db.runAsync('UPDATE recurring_transactions SET is_active = ? WHERE id = ?', [active ? 1 : 0, id]));
     invalidateDb();
   },
 
   async delete(id: string): Promise<void> {
-    const db = await getDb();
-    await db.runAsync('UPDATE transactions SET recurring_id = NULL WHERE recurring_id = ?', [id]);
-    await db.runAsync('DELETE FROM recurring_transactions WHERE id = ?', [id]);
+    await withDb(async (db) => {
+      await db.runAsync('UPDATE transactions SET recurring_id = NULL WHERE recurring_id = ?', [id]);
+      await db.runAsync('DELETE FROM recurring_transactions WHERE id = ?', [id]);
+    });
     invalidateDb();
   },
 
   /** Next upcoming active template (dashboard widget). */
-  async nearest(): Promise<RecurringListItem | null> {
-    const db = await getDb();
-    const row = await db.getFirstAsync<RecurringRow>(`${JOINED} WHERE r.is_active = 1 ORDER BY r.next_run_date ASC LIMIT 1`);
-    return row ? mapListItem(row) : null;
+  nearest(): Promise<RecurringListItem | null> {
+    return withDb(async (db) => {
+      const row = await db.getFirstAsync<RecurringRow>(`${JOINED} WHERE r.is_active = 1 ORDER BY r.next_run_date ASC LIMIT 1`);
+      return row ? mapListItem(row) : null;
+    });
   },
 
   /**
@@ -122,18 +152,19 @@ export const recurringRepo = {
    * has passed, advancing each template's date. Returns created count.
    */
   async runDue(): Promise<number> {
-    const db = await getDb();
     const today = todayISO();
-    const rows = await db.getAllAsync<RecurringRow>(
-      'SELECT * FROM recurring_transactions WHERE is_active = 1 AND next_run_date <= ?',
-      [today],
+    const rows = await withDb((db) =>
+      db.getAllAsync<RecurringRow>('SELECT * FROM recurring_transactions WHERE is_active = 1 AND next_run_date <= ?', [
+        today,
+      ]),
     );
     let created = 0;
     for (const row of rows) {
+      const weekdays = parseWeekdays(row.weekdays);
       let runDate = row.next_run_date;
       // Guard against pathological loops (e.g. clock jumps): cap at 400 runs.
       let guard = 0;
-      while (runDate <= today && guard < 400) {
+      while (runDate <= today && guard < 400 && (!row.end_date || runDate <= row.end_date)) {
         await transactionsRepo.create({
           type: row.template_type,
           amount: row.amount,
@@ -144,10 +175,18 @@ export const recurringRepo = {
           recurringId: row.id,
         });
         created += 1;
-        runDate = nextRunAfter(runDate, row.frequency);
+        runDate = nextRunAfter(runDate, row.frequency, weekdays);
         guard += 1;
       }
-      await db.runAsync('UPDATE recurring_transactions SET next_run_date = ? WHERE id = ?', [runDate, row.id]);
+      // The loan is fully paid out: deactivate the template past its end date.
+      const finished = row.end_date !== null && runDate > row.end_date;
+      await withDb((db) =>
+        db.runAsync('UPDATE recurring_transactions SET next_run_date = ?, is_active = ? WHERE id = ?', [
+          runDate,
+          finished ? 0 : 1,
+          row.id,
+        ]),
+      );
     }
     if (created > 0) invalidateDb();
     return created;

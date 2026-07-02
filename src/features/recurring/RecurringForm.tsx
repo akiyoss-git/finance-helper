@@ -10,6 +10,7 @@ import { DateField } from '@/components/ui/DateField';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { SelectField } from '@/components/ui/SelectField';
 import { PickerSheet } from '@/components/ui/PickerSheet';
+import { WeekdayPicker } from '@/components/ui/WeekdayPicker';
 import { ConfirmModal } from '@/components/ui/ConfirmModal';
 import { Icon } from '@/components/ui/Icon';
 import { Pressable } from 'react-native';
@@ -23,7 +24,7 @@ import { accountsRepo } from '@/database/repositories/accountsRepo';
 import { rescheduleNotifications } from '@/services/notifications';
 import { parseAmount } from '@/utils/money';
 import { todayISO } from '@/utils/dates';
-import { FREQUENCIES } from '@/constants';
+import { CREDIT_CATEGORY_NAME, FREQUENCIES } from '@/constants';
 import { haptics } from '@/hooks/useHaptics';
 import { showToast } from '@/store/toast';
 import type { Frequency, RecurringListItem } from '@/types';
@@ -38,7 +39,10 @@ export function RecurringForm({ existing }: { existing?: RecurringListItem }) {
   const [categoryId, setCategoryId] = useState<string | null>(existing?.categoryId ?? null);
   const [accountId, setAccountId] = useState<string | null>(existing?.accountId ?? null);
   const [frequency, setFrequency] = useState<Frequency>(existing?.frequency ?? 'monthly');
+  const [weekdays, setWeekdays] = useState<number[]>(existing?.weekdays ?? []);
   const [nextRunDate, setNextRunDate] = useState(existing?.nextRunDate ?? todayISO());
+  const [totalDebtText, setTotalDebtText] = useState(existing?.totalDebt ? String(existing.totalDebt / 100) : '');
+  const [endDate, setEndDate] = useState<string>(existing?.endDate ?? '');
   const [comment, setComment] = useState(existing?.comment ?? '');
   const [isActive, setIsActive] = useState(existing?.isActive ?? true);
   const [categoryOpen, setCategoryOpen] = useState(false);
@@ -50,6 +54,7 @@ export function RecurringForm({ existing }: { existing?: RecurringListItem }) {
 
   const category = categories?.find((c) => c.id === categoryId) ?? null;
   const account = accounts?.find((a) => a.id === accountId) ?? null;
+  const isCredit = category?.name === CREDIT_CATEGORY_NAME;
 
   React.useEffect(() => {
     if (!accountId && accounts && accounts.length > 0) setAccountId(accounts[0]?.id ?? null);
@@ -76,13 +81,11 @@ export function RecurringForm({ existing }: { existing?: RecurringListItem }) {
     if (!categoryId) {
       haptics.error();
       showToast(t.tx_select_category, 'error');
-      setCategoryOpen(true);
       return;
     }
     if (!accountId) {
       haptics.error();
       showToast(t.tx_select_account, 'error');
-      setAccountOpen(true);
       return;
     }
     const input = {
@@ -92,6 +95,9 @@ export function RecurringForm({ existing }: { existing?: RecurringListItem }) {
       accountId,
       frequency,
       nextRunDate,
+      weekdays: frequency === 'weekly' && weekdays.length > 0 ? weekdays : null,
+      totalDebt: isCredit ? (parseAmount(totalDebtText) ?? null) : (existing?.totalDebt ?? null),
+      endDate: isCredit ? (endDate || null) : (existing?.endDate ?? null),
       comment: comment.trim() || null,
     };
     if (existing) {
@@ -178,6 +184,15 @@ export function RecurringForm({ existing }: { existing?: RecurringListItem }) {
           />
         </View>
 
+        {frequency === 'weekly' ? (
+          <View>
+            <AppText size={12} weight="700" color={colors.textSecondary} style={{ letterSpacing: 0.5, marginBottom: 8 }}>
+              {t.recurring_weekdays.toUpperCase()}
+            </AppText>
+            <WeekdayPicker value={weekdays} onChange={setWeekdays} />
+          </View>
+        ) : null}
+
         <DateField
           label={existing ? t.recurring_next : t.recurring_start_date}
           value={nextRunDate}
@@ -185,6 +200,30 @@ export function RecurringForm({ existing }: { existing?: RecurringListItem }) {
           chips={false}
           accentColor={colors.purple}
         />
+
+        {/* Loan tracking fields — shown for the credit-payments category */}
+        {isCredit ? (
+          <>
+            <Input
+              label={t.recurring_total_debt}
+              value={totalDebtText}
+              onChangeText={setTotalDebtText}
+              keyboardType="numeric"
+              placeholder="0"
+              accentColor={colors.orange}
+            />
+            <DateField
+              label={t.recurring_end_date}
+              value={endDate}
+              onChange={setEndDate}
+              chips={false}
+              clearable
+              onClear={() => setEndDate('')}
+              placeholder={t.goals_no_date}
+              accentColor={colors.orange}
+            />
+          </>
+        ) : null}
 
         <TextInput
           value={comment}

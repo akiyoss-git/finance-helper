@@ -115,13 +115,25 @@ export function daysBetween(fromISO: string, toISO: string): number {
   return Math.round(ms / 86_400_000);
 }
 
-export function nextRunAfter(iso: string, frequency: 'daily' | 'weekly' | 'monthly' | 'yearly'): string {
+export function nextRunAfter(
+  iso: string,
+  frequency: 'daily' | 'weekly' | 'monthly' | 'yearly',
+  weekdays?: number[] | null,
+): string {
   const d = parseISODate(iso);
   switch (frequency) {
     case 'daily':
       d.setDate(d.getDate() + 1);
       break;
     case 'weekly':
+      if (weekdays && weekdays.length > 0) {
+        // Advance to the next selected weekday strictly after the given date.
+        const set = new Set(weekdays);
+        do {
+          d.setDate(d.getDate() + 1);
+        } while (!set.has(d.getDay()));
+        break;
+      }
       d.setDate(d.getDate() + 7);
       break;
     case 'monthly': {

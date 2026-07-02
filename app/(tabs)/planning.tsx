@@ -17,6 +17,7 @@ import { useT } from '@/i18n';
 import { useSettings } from '@/store/settings';
 import { useDbQuery } from '@/hooks/useDbQuery';
 import { budgetsRepo } from '@/database/repositories/budgetsRepo';
+import { transactionsRepo } from '@/database/repositories/transactionsRepo';
 import { formatMoney, parseAmount } from '@/utils/money';
 import { currencySymbol } from '@/constants';
 import { currentMonthKey, formatMonthKey } from '@/utils/dates';
@@ -35,8 +36,12 @@ export default function PlanningScreen() {
   const [incomeInput, setIncomeInput] = useState('');
 
   const { data } = useDbQuery(async () => {
-    const [budget, progress] = await Promise.all([budgetsRepo.get(month), budgetsRepo.progress(month)]);
-    return { budget, progress };
+    const [budget, progress, totals] = await Promise.all([
+      budgetsRepo.get(month),
+      budgetsRepo.progress(month),
+      transactionsRepo.monthTotals(month),
+    ]);
+    return { budget, progress, totals };
   }, [month]);
 
   const plannedIncome = data?.budget?.plannedIncome ?? 0;
@@ -102,10 +107,28 @@ export default function PlanningScreen() {
           <View style={{ marginTop: 10 }}>
             <ProgressBar progress={plannedIncome > 0 ? totalLimit / plannedIncome : 0} color={colors.green} height={8} />
           </View>
+          {/* Actual vs planned income */}
+          {plannedIncome > 0 ? (
+            <>
+              <AppText size={12} weight="600" color={colors.blueLight} style={{ marginTop: 12 }}>
+                {t.planning_actual_income(
+                  formatMoney(data?.totals.income ?? 0, symbol),
+                  Math.round(((data?.totals.income ?? 0) / plannedIncome) * 100),
+                )}
+              </AppText>
+              <View style={{ marginTop: 8 }}>
+                <ProgressBar
+                  progress={(data?.totals.income ?? 0) / plannedIncome}
+                  color={colors.blue}
+                  height={8}
+                />
+              </View>
+            </>
+          ) : null}
         </LinearGradient>
       </Pressable>
 
-      {/* Limits section */}
+      {/* Limits: view + configure */}
       <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 22, marginBottom: 4 }}>
         <AppText size={13} weight="700" color={colors.textSecondary} style={{ letterSpacing: 0.5 }}>
           {t.planning_limits}

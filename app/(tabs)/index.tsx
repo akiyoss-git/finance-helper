@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Pressable, ScrollView, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
-import Animated, { FadeInDown } from 'react-native-reanimated';
+import Animated, { FadeIn } from 'react-native-reanimated';
 import { Screen } from '@/components/ui/Screen';
 import { AppText } from '@/components/ui/AppText';
 import { Card } from '@/components/ui/Card';
@@ -26,12 +26,10 @@ import { transactionsRepo } from '@/database/repositories/transactionsRepo';
 import { goalsRepo } from '@/database/repositories/goalsRepo';
 import { budgetsRepo } from '@/database/repositories/budgetsRepo';
 import { recurringRepo } from '@/database/repositories/recurringRepo';
-import { debtsRepo } from '@/database/repositories/debtsRepo';
 import { formatAmount, formatMoney } from '@/utils/money';
-import { currencySymbol } from '@/constants';
+import { CREDIT_CATEGORY_NAME, currencySymbol } from '@/constants';
 import {
   currentMonthKey,
-  daysBetween,
   formatDateHeader,
   formatDateShort,
   monthName,
@@ -42,7 +40,7 @@ import {
 async function loadDashboard() {
   const month = currentMonthKey();
   const { from, to } = monthRange(month);
-  const [total, accounts, totals, breakdown, weekly, recent, goal, budgetProgress, nextRecurring, nextDebt] =
+  const [total, accounts, totals, breakdown, weekly, recent, goal, budgetProgress, recurring] =
     await Promise.all([
       accountsRepo.totalBalance(),
       accountsRepo.list(false),
@@ -52,10 +50,14 @@ async function loadDashboard() {
       transactionsRepo.recent(6),
       goalsRepo.nearest(),
       budgetsRepo.progress(month),
-      recurringRepo.nearest(),
-      debtsRepo.nearestDue(),
+      recurringRepo.list(),
     ]);
-  return { month, total, accounts, totals, breakdown, weekly, recent, goal, budgetProgress, nextRecurring, nextDebt };
+  // Dashboard shows only loan payments: every active template in the credit category.
+  const creditPayments = recurring
+    .filter((r) => r.isActive && r.categoryName === CREDIT_CATEGORY_NAME)
+    .sort((a, b) => a.nextRunDate.localeCompare(b.nextRunDate));
+  const creditPaid = await transactionsRepo.sumByRecurringIds(creditPayments.map((r) => r.id));
+  return { month, total, accounts, totals, breakdown, weekly, recent, goal, budgetProgress, creditPayments, creditPaid };
 }
 
 export default function DashboardScreen() {
@@ -84,35 +86,6 @@ export default function DashboardScreen() {
     if (limit === 0) return null;
     return { percent: Math.round((spent / limit) * 100), progress: spent / limit };
   }, [data]);
-
-  const upcoming = useMemo(() => {
-    if (!data) return null;
-    const rec = data.nextRecurring;
-    const debt = data.nextDebt;
-    if (rec && (!debt || !debt.dueDate || rec.nextRunDate <= debt.dueDate)) {
-      return {
-        kind: 'recurring' as const,
-        id: rec.id,
-        icon: rec.categoryIcon,
-        color: rec.categoryColor,
-        title: rec.categoryName,
-        date: rec.nextRunDate,
-        amount: rec.amount,
-      };
-    }
-    if (debt && debt.dueDate) {
-      return {
-        kind: 'debt' as const,
-        id: debt.id,
-        icon: 'HandCoins',
-        color: colors.orange,
-        title: debt.counterparty,
-        date: debt.dueDate,
-        amount: debt.remainingAmount,
-      };
-    }
-    return null;
-  }, [data, colors.orange]);
 
   const quickAction = (icon: string, color: string, label: string, onPress: () => void) => (
     <Pressable key={label} onPress={onPress} style={{ flex: 1, alignItems: 'center', gap: 8 }}>
@@ -168,7 +141,7 @@ export default function DashboardScreen() {
         ) : (
           <>
             {/* Balance card */}
-            <Animated.View entering={FadeInDown.duration(350)}>
+            <Animated.View entering={FadeIn.duration(300)} style={{ marginTop: 16 }}>
               <LinearGradient
                 colors={['#1E3A8A', '#3B2A6B', '#191d27']}
                 start={{ x: 0, y: 0 }}
@@ -176,7 +149,6 @@ export default function DashboardScreen() {
                 style={{
                   borderRadius: radii.xxl,
                   padding: 22,
-                  marginTop: 16,
                   borderWidth: 1,
                   borderColor: 'rgba(255,255,255,0.08)',
                 }}
@@ -359,25 +331,90 @@ export default function DashboardScreen() {
               </View>
             ) : null}
 
-            {/* Upcoming payment */}
-            {upcoming ? (
-              <Pressable
-                onPress={() =>
-                  router.push((upcoming.kind === 'recurring' ? `/recurring/${upcoming.id}` : `/debt/${upcoming.id}`) as never)
-                }
-              >
-                <Card padding={14} radius={20} style={{ marginTop: 16, flexDirection: 'row', alignItems: 'center', gap: 13 }}>
-                  <IconBadge name={upcoming.icon} color={upcoming.color} />
-                  <View style={{ flex: 1 }}>
-                    <AppText size={14} weight="600">{upcoming.title}</AppText>
-                    <AppText size={12} weight="600" color={colors.orange} style={{ marginTop: 1 }}>
-                      {t.home_upcoming} · {formatDateShort(upcoming.date, lang)}
-                      {daysBetween(todayISO(), upcoming.date) === 1 ? ` · ${t.today === 'Сегодня' ? 'завтра' : 'tomorrow'}` : ''}
-                    </AppText>
-                  </View>
-                  <AppText size={15} weight="700" mono>{formatMoney(upcoming.amount, symbol)}</AppText>
-                </Card>
-              </Pressable>
+            {/* Category limits (moved from the Planning tab per user request) */}
+            {data.budgetProgress.length > 0 ? (
+              <>
+                <View style={{ marginTop: 22, marginBottom: 4 }}>
+                  <AppText size={13} weight="700" color={colors.textSecondary} style={{ letterSpacing: 0.5 }}>
+                    {t.planning_limits}
+                  </AppText>
+                </View>
+                <View style={{ gap: 16, marginTop: 10 }}>
+                  {data.budgetProgress.map((item) => {
+                    const ratio = item.limitAmount > 0 ? item.spent / item.limitAmount : 0;
+                    const over = item.spent > item.limitAmount;
+                    return (
+                      <View key={item.categoryId}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 8 }}>
+                          <IconBadge name={item.categoryIcon} color={item.categoryColor} box={32} size={17} radius={10} />
+                          <AppText size={14} weight="600" style={{ flex: 1 }} numberOfLines={1}>{item.categoryName}</AppText>
+                          <AppText size={12} weight={over ? '700' : '600'} color={over ? colors.redLight : colors.textSecondary} mono>
+                            {formatMoney(item.spent, symbol, { bare: true })} / {formatMoney(item.limitAmount, symbol, { bare: true })}
+                          </AppText>
+                        </View>
+                        <ProgressBar progress={ratio} color={progressColor(ratio, colors)} height={8} />
+                      </View>
+                    );
+                  })}
+                </View>
+              </>
+            ) : null}
+
+            {/* Loan payments: every active recurring template in the credit category */}
+            {data.creditPayments.length > 0 ? (
+              <>
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 22, marginBottom: 12 }}>
+                  <AppText size={13} weight="700" color={colors.textSecondary} style={{ letterSpacing: 0.5 }}>
+                    {t.home_credits}
+                  </AppText>
+                  <Pressable onPress={() => router.push('/recurring' as never)}>
+                    <AppText size={13} weight="600" color={colors.blue}>{t.show_all}</AppText>
+                  </Pressable>
+                </View>
+                <View style={{ gap: 10 }}>
+                  {data.creditPayments.map((payment) => {
+                    const paid = data.creditPaid.get(payment.id) ?? 0;
+                    const hasDebt = payment.totalDebt !== null && payment.totalDebt > 0;
+                    const left = hasDebt ? Math.max(0, (payment.totalDebt ?? 0) - paid) : 0;
+                    return (
+                      <Pressable key={payment.id} onPress={() => router.push(`/recurring/${payment.id}` as never)}>
+                        <Card padding={14} radius={20}>
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 13 }}>
+                            <IconBadge name={payment.categoryIcon} color={payment.categoryColor} />
+                            <View style={{ flex: 1, minWidth: 0 }}>
+                              <AppText size={14} weight="600" numberOfLines={1}>
+                                {payment.comment && payment.comment.length > 0 ? payment.comment : payment.categoryName}
+                              </AppText>
+                              <AppText size={12} weight="600" color={colors.orange} style={{ marginTop: 1 }}>
+                                {formatDateShort(payment.nextRunDate, lang)}
+                                {payment.endDate ? ` · ${t.credit_until(formatDateShort(payment.endDate, lang))}` : ''}
+                              </AppText>
+                            </View>
+                            <AppText size={15} weight="700" mono>{formatMoney(payment.amount, symbol)}</AppText>
+                          </View>
+                          {hasDebt ? (
+                            <View style={{ marginTop: 12 }}>
+                              <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 6 }}>
+                                <AppText size={11} weight="600" color={colors.textMuted}>
+                                  {t.credit_paid_left(formatMoney(left, symbol))}
+                                </AppText>
+                                <AppText size={11} weight="600" color={colors.textSecondary} mono>
+                                  {formatMoney(paid, symbol, { bare: true })} / {formatMoney(payment.totalDebt ?? 0, symbol, { bare: true })}
+                                </AppText>
+                              </View>
+                              <ProgressBar
+                                progress={paid / Math.max(1, payment.totalDebt ?? 0)}
+                                color={colors.green}
+                                height={6}
+                              />
+                            </View>
+                          ) : null}
+                        </Card>
+                      </Pressable>
+                    );
+                  })}
+                </View>
+              </>
             ) : null}
 
             {/* Recent transactions */}

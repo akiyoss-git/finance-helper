@@ -6,7 +6,7 @@ import {
   ChevronLeft, ChevronRight, CircleCheck, Coins, CreditCard, DatabaseBackup, Delete, Dog, Download,
   Ellipsis, EyeOff, Gamepad2, Gift, Globe, GraduationCap, HandCoins, HeartPulse, History, House,
   Info, Landmark, Languages, Layers, Minus, MonitorSmartphone, Moon, Pause, Pencil, Percent,
-  PiggyBank, Plane, Play, Plus, Repeat, Search, Settings, ShieldCheck, ShoppingBag, ShoppingCart,
+  Phone, PiggyBank, Plane, Play, Plus, Repeat, Search, Settings, ShieldCheck, ShoppingBag, ShoppingCart,
   SlidersHorizontal, Smartphone, Sparkles, SunMedium, Tag, Target, Trash2, TreePalm, TrendingUp,
   TriangleAlert, Type, Undo2, Upload, Users, Utensils, Wallet, WalletCards, X,
 } from 'lucide-react-native';
@@ -21,7 +21,7 @@ const REGISTRY: Record<string, LucideIcon> = {
   ChevronLeft, ChevronRight, CircleCheck, Coins, CreditCard, DatabaseBackup, Delete, Dog, Download,
   Ellipsis, EyeOff, Gamepad2, Gift, Globe, GraduationCap, HandCoins, HeartPulse, History, House,
   Info, Landmark, Languages, Layers, Minus, MonitorSmartphone, Moon, Pause, Pencil, Percent,
-  PiggyBank, Plane, Play, Plus, Repeat, Search, Settings, ShieldCheck, ShoppingBag, ShoppingCart,
+  Phone, PiggyBank, Plane, Play, Plus, Repeat, Search, Settings, ShieldCheck, ShoppingBag, ShoppingCart,
   SlidersHorizontal, Smartphone, Sparkles, SunMedium, Tag, Target, Trash2, TreePalm, TrendingUp,
   TriangleAlert, Type, Undo2, Upload, Users, Utensils, Wallet, WalletCards, X,
 };

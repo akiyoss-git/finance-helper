@@ -1,4 +1,4 @@
-import { getDb } from '../client';
+import { withDb } from '../client';
 import { uid } from '@/utils/uid';
 import { invalidateDb } from '@/store/dbVersion';
 import type { Debt, DebtDirection, DebtPayment, DebtStatus } from '@/types';
@@ -39,29 +39,32 @@ export interface DebtInput {
 }
 
 export const debtsRepo = {
-  async list(direction?: DebtDirection): Promise<Debt[]> {
-    const db = await getDb();
-    const rows = await db.getAllAsync<DebtRow>(
-      `SELECT * FROM debts ${direction ? 'WHERE direction = ?' : ''}
-       ORDER BY CASE status WHEN 'closed' THEN 1 ELSE 0 END, COALESCE(due_date, '9999-12-31') ASC, date DESC`,
-      direction ? [direction] : [],
-    );
-    return rows.map(mapRow);
+  list(direction?: DebtDirection): Promise<Debt[]> {
+    return withDb(async (db) => {
+      const rows = await db.getAllAsync<DebtRow>(
+        `SELECT * FROM debts ${direction ? 'WHERE direction = ?' : ''}
+         ORDER BY CASE status WHEN 'closed' THEN 1 ELSE 0 END, COALESCE(due_date, '9999-12-31') ASC, date DESC`,
+        direction ? [direction] : [],
+      );
+      return rows.map(mapRow);
+    });
   },
 
-  async getById(id: string): Promise<Debt | null> {
-    const db = await getDb();
-    const row = await db.getFirstAsync<DebtRow>('SELECT * FROM debts WHERE id = ?', [id]);
-    return row ? mapRow(row) : null;
+  getById(id: string): Promise<Debt | null> {
+    return withDb(async (db) => {
+      const row = await db.getFirstAsync<DebtRow>('SELECT * FROM debts WHERE id = ?', [id]);
+      return row ? mapRow(row) : null;
+    });
   },
 
   async create(input: DebtInput): Promise<string> {
-    const db = await getDb();
     const id = uid();
-    await db.runAsync(
-      `INSERT INTO debts (id, direction, counterparty, amount, remaining_amount, date, due_date, status, comment)
-       VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?)`,
-      [id, input.direction, input.counterparty, input.amount, input.amount, input.date, input.dueDate, input.comment],
+    await withDb((db) =>
+      db.runAsync(
+        `INSERT INTO debts (id, direction, counterparty, amount, remaining_amount, date, due_date, status, comment)
+         VALUES (?, ?, ?, ?, ?, ?, ?, 'active', ?)`,
+        [id, input.direction, input.counterparty, input.amount, input.amount, input.date, input.dueDate, input.comment],
+      ),
     );
     invalidateDb();
     return id;
@@ -74,11 +77,12 @@ export const debtsRepo = {
     const paid = debt.amount - debt.remainingAmount;
     const remaining = Math.max(0, input.amount - paid);
     const status: DebtStatus = remaining === 0 ? 'closed' : paid > 0 ? 'partial' : 'active';
-    const db = await getDb();
-    await db.runAsync(
-      `UPDATE debts SET direction = ?, counterparty = ?, amount = ?, remaining_amount = ?, date = ?, due_date = ?, status = ?, comment = ?
-       WHERE id = ?`,
-      [input.direction, input.counterparty, input.amount, remaining, input.date, input.dueDate, status, input.comment, id],
+    await withDb((db) =>
+      db.runAsync(
+        `UPDATE debts SET direction = ?, counterparty = ?, amount = ?, remaining_amount = ?, date = ?, due_date = ?, status = ?, comment = ?
+         WHERE id = ?`,
+        [input.direction, input.counterparty, input.amount, remaining, input.date, input.dueDate, status, input.comment, id],
+      ),
     );
     invalidateDb();
   },
@@ -90,40 +94,43 @@ export const debtsRepo = {
     const capped = Math.min(amount, debt.remainingAmount);
     const remaining = debt.remainingAmount - capped;
     const status: DebtStatus = remaining === 0 ? 'closed' : 'partial';
-    const db = await getDb();
-    await db.runAsync('INSERT INTO debt_payments (id, debt_id, amount, date) VALUES (?, ?, ?, ?)', [uid(), id, capped, date]);
-    await db.runAsync('UPDATE debts SET remaining_amount = ?, status = ? WHERE id = ?', [remaining, status, id]);
+    await withDb(async (db) => {
+      await db.runAsync('INSERT INTO debt_payments (id, debt_id, amount, date) VALUES (?, ?, ?, ?)', [uid(), id, capped, date]);
+      await db.runAsync('UPDATE debts SET remaining_amount = ?, status = ? WHERE id = ?', [remaining, status, id]);
+    });
     invalidateDb();
     return remaining === 0;
   },
 
-  async payments(id: string): Promise<DebtPayment[]> {
-    const db = await getDb();
-    const rows = await db.getAllAsync<{ id: string; debt_id: string; amount: number; date: string }>(
-      'SELECT * FROM debt_payments WHERE debt_id = ? ORDER BY date DESC',
-      [id],
-    );
-    return rows.map((r) => ({ id: r.id, debtId: r.debt_id, amount: r.amount, date: r.date }));
+  payments(id: string): Promise<DebtPayment[]> {
+    return withDb(async (db) => {
+      const rows = await db.getAllAsync<{ id: string; debt_id: string; amount: number; date: string }>(
+        'SELECT * FROM debt_payments WHERE debt_id = ? ORDER BY date DESC',
+        [id],
+      );
+      return rows.map((r) => ({ id: r.id, debtId: r.debt_id, amount: r.amount, date: r.date }));
+    });
   },
 
-  async paymentCount(id: string): Promise<number> {
-    const db = await getDb();
-    const row = await db.getFirstAsync<{ n: number }>('SELECT COUNT(*) AS n FROM debt_payments WHERE debt_id = ?', [id]);
-    return row?.n ?? 0;
+  paymentCount(id: string): Promise<number> {
+    return withDb(async (db) => {
+      const row = await db.getFirstAsync<{ n: number }>('SELECT COUNT(*) AS n FROM debt_payments WHERE debt_id = ?', [id]);
+      return row?.n ?? 0;
+    });
   },
 
   async delete(id: string): Promise<void> {
-    const db = await getDb();
-    await db.runAsync('DELETE FROM debts WHERE id = ?', [id]);
+    await withDb((db) => db.runAsync('DELETE FROM debts WHERE id = ?', [id]));
     invalidateDb();
   },
 
   /** Nearest active debt with a due date (dashboard/notifications). */
-  async nearestDue(): Promise<Debt | null> {
-    const db = await getDb();
-    const row = await db.getFirstAsync<DebtRow>(
-      `SELECT * FROM debts WHERE status != 'closed' AND due_date IS NOT NULL ORDER BY due_date ASC LIMIT 1`,
-    );
-    return row ? mapRow(row) : null;
+  nearestDue(): Promise<Debt | null> {
+    return withDb(async (db) => {
+      const row = await db.getFirstAsync<DebtRow>(
+        `SELECT * FROM debts WHERE status != 'closed' AND due_date IS NOT NULL ORDER BY due_date ASC LIMIT 1`,
+      );
+      return row ? mapRow(row) : null;
+    });
   },
 };

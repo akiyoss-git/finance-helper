@@ -1,4 +1,4 @@
-import { getDb } from '../client';
+import { withDb } from '../client';
 import { uid } from '@/utils/uid';
 import { invalidateDb } from '@/store/dbVersion';
 import { todayISO } from '@/utils/dates';
@@ -45,55 +45,58 @@ export interface GoalInput {
 }
 
 export const goalsRepo = {
-  async list(): Promise<Goal[]> {
-    const db = await getDb();
-    const rows = await db.getAllAsync<GoalRow>(
-      `SELECT * FROM goals ORDER BY
-         CASE status WHEN 'active' THEN 0 WHEN 'paused' THEN 1 ELSE 2 END,
-         CASE priority WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END,
-         COALESCE(target_date, '9999-12-31') ASC`,
-    );
-    return rows.map(mapGoal);
+  list(): Promise<Goal[]> {
+    return withDb(async (db) => {
+      const rows = await db.getAllAsync<GoalRow>(
+        `SELECT * FROM goals ORDER BY
+           CASE status WHEN 'active' THEN 0 WHEN 'paused' THEN 1 ELSE 2 END,
+           CASE priority WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END,
+           COALESCE(target_date, '9999-12-31') ASC`,
+      );
+      return rows.map(mapGoal);
+    });
   },
 
-  async getById(id: string): Promise<Goal | null> {
-    const db = await getDb();
-    const row = await db.getFirstAsync<GoalRow>('SELECT * FROM goals WHERE id = ?', [id]);
-    return row ? mapGoal(row) : null;
+  getById(id: string): Promise<Goal | null> {
+    return withDb(async (db) => {
+      const row = await db.getFirstAsync<GoalRow>('SELECT * FROM goals WHERE id = ?', [id]);
+      return row ? mapGoal(row) : null;
+    });
   },
 
   async create(input: GoalInput, initialSaved: number): Promise<string> {
-    const db = await getDb();
     const id = uid();
-    await db.runAsync(
-      `INSERT INTO goals (id, title, target_amount, saved_amount, target_date, priority, status, comment, photo_uri, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)`,
-      [id, input.title, input.targetAmount, initialSaved, input.targetDate, input.priority,
-        input.comment, input.photoUri, new Date().toISOString()],
-    );
-    if (initialSaved > 0) {
+    await withDb(async (db) => {
       await db.runAsync(
-        'INSERT INTO goal_contributions (id, goal_id, amount, date, transaction_id) VALUES (?, ?, ?, ?, NULL)',
-        [uid(), id, initialSaved, todayISO()],
+        `INSERT INTO goals (id, title, target_amount, saved_amount, target_date, priority, status, comment, photo_uri, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, 'active', ?, ?, ?)`,
+        [id, input.title, input.targetAmount, initialSaved, input.targetDate, input.priority,
+          input.comment, input.photoUri, new Date().toISOString()],
       );
-    }
+      if (initialSaved > 0) {
+        await db.runAsync(
+          'INSERT INTO goal_contributions (id, goal_id, amount, date, transaction_id) VALUES (?, ?, ?, ?, NULL)',
+          [uid(), id, initialSaved, todayISO()],
+        );
+      }
+    });
     invalidateDb();
     return id;
   },
 
   async update(id: string, input: GoalInput): Promise<void> {
-    const db = await getDb();
-    await db.runAsync(
-      'UPDATE goals SET title = ?, target_amount = ?, target_date = ?, priority = ?, comment = ?, photo_uri = ? WHERE id = ?',
-      [input.title, input.targetAmount, input.targetDate, input.priority, input.comment, input.photoUri, id],
+    await withDb((db) =>
+      db.runAsync(
+        'UPDATE goals SET title = ?, target_amount = ?, target_date = ?, priority = ?, comment = ?, photo_uri = ? WHERE id = ?',
+        [input.title, input.targetAmount, input.targetDate, input.priority, input.comment, input.photoUri, id],
+      ),
     );
     await this.syncStatus(id);
     invalidateDb();
   },
 
   async setStatus(id: string, status: GoalStatus): Promise<void> {
-    const db = await getDb();
-    await db.runAsync('UPDATE goals SET status = ? WHERE id = ?', [status, id]);
+    await withDb((db) => db.runAsync('UPDATE goals SET status = ? WHERE id = ?', [status, id]));
     invalidateDb();
   },
 
@@ -104,8 +107,7 @@ export const goalsRepo = {
     const shouldComplete = goal.savedAmount >= goal.targetAmount;
     const next: GoalStatus = shouldComplete ? 'completed' : 'active';
     if (next !== goal.status) {
-      const db = await getDb();
-      await db.runAsync('UPDATE goals SET status = ? WHERE id = ?', [next, id]);
+      await withDb((db) => db.runAsync('UPDATE goals SET status = ? WHERE id = ?', [next, id]));
       return shouldComplete;
     }
     return false;
@@ -117,7 +119,6 @@ export const goalsRepo = {
    * Returns true when the goal just became completed.
    */
   async contribute(goalId: string, amount: number, date: string, accountId: string | null): Promise<boolean> {
-    const db = await getDb();
     let transactionId: string | null = null;
     if (accountId) {
       const savings = await categoriesRepo.findByName(SAVINGS_CATEGORY_NAME, 'expense');
@@ -131,44 +132,47 @@ export const goalsRepo = {
         comment: goal ? `→ ${goal.title}` : null,
       });
     }
-    await db.runAsync(
-      'INSERT INTO goal_contributions (id, goal_id, amount, date, transaction_id) VALUES (?, ?, ?, ?, ?)',
-      [uid(), goalId, amount, date, transactionId],
-    );
-    await db.runAsync('UPDATE goals SET saved_amount = saved_amount + ? WHERE id = ?', [amount, goalId]);
+    await withDb(async (db) => {
+      await db.runAsync(
+        'INSERT INTO goal_contributions (id, goal_id, amount, date, transaction_id) VALUES (?, ?, ?, ?, ?)',
+        [uid(), goalId, amount, date, transactionId],
+      );
+      await db.runAsync('UPDATE goals SET saved_amount = saved_amount + ? WHERE id = ?', [amount, goalId]);
+    });
     const completed = await this.syncStatus(goalId);
     invalidateDb();
     return completed;
   },
 
-  async contributions(goalId: string): Promise<GoalContribution[]> {
-    const db = await getDb();
-    const rows = await db.getAllAsync<{
-      id: string;
-      goal_id: string;
-      amount: number;
-      date: string;
-      transaction_id: string | null;
-    }>('SELECT * FROM goal_contributions WHERE goal_id = ? ORDER BY date DESC', [goalId]);
-    return rows.map((r) => ({ id: r.id, goalId: r.goal_id, amount: r.amount, date: r.date, transactionId: r.transaction_id }));
+  contributions(goalId: string): Promise<GoalContribution[]> {
+    return withDb(async (db) => {
+      const rows = await db.getAllAsync<{
+        id: string;
+        goal_id: string;
+        amount: number;
+        date: string;
+        transaction_id: string | null;
+      }>('SELECT * FROM goal_contributions WHERE goal_id = ? ORDER BY date DESC', [goalId]);
+      return rows.map((r) => ({ id: r.id, goalId: r.goal_id, amount: r.amount, date: r.date, transactionId: r.transaction_id }));
+    });
   },
 
   /** Deletes the goal; linked transactions stay in history. */
   async delete(id: string): Promise<void> {
-    const db = await getDb();
-    await db.runAsync('DELETE FROM goals WHERE id = ?', [id]);
+    await withDb((db) => db.runAsync('DELETE FROM goals WHERE id = ?', [id]));
     invalidateDb();
   },
 
   /** Nearest active goal for the dashboard widget. */
-  async nearest(): Promise<Goal | null> {
-    const db = await getDb();
-    const row = await db.getFirstAsync<GoalRow>(
-      `SELECT * FROM goals WHERE status = 'active'
-       ORDER BY CASE priority WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END,
-                COALESCE(target_date, '9999-12-31') ASC
-       LIMIT 1`,
-    );
-    return row ? mapGoal(row) : null;
+  nearest(): Promise<Goal | null> {
+    return withDb(async (db) => {
+      const row = await db.getFirstAsync<GoalRow>(
+        `SELECT * FROM goals WHERE status = 'active'
+         ORDER BY CASE priority WHEN 'high' THEN 0 WHEN 'medium' THEN 1 ELSE 2 END,
+                  COALESCE(target_date, '9999-12-31') ASC
+         LIMIT 1`,
+      );
+      return row ? mapGoal(row) : null;
+    });
   },
 };

@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Platform, Pressable, View } from 'react-native';
-import DateTimePicker, { DateTimePickerEvent } from '@react-native-community/datetimepicker';
+import DateTimePicker from '@react-native-community/datetimepicker';
 import { AppText } from './AppText';
 import { Icon } from './Icon';
 import { radii, tint } from '@/theme/tokens';
@@ -44,12 +44,10 @@ export function DateField({
   const today = todayISO();
   const yesterday = addDaysISO(today, -1);
 
-  const handlePicked = (event: DateTimePickerEvent, date?: Date) => {
+  const handlePicked = (date: Date) => {
     setPickerOpen(false);
-    if (event.type === 'set' && date) {
-      haptics.selection();
-      onChange(toISODate(date));
-    }
+    haptics.selection();
+    onChange(toISODate(date));
   };
 
   const chip = (iso: string, chipLabel: string) => {
@@ -128,7 +126,8 @@ export function DateField({
           mode="date"
           display={Platform.OS === 'ios' ? 'spinner' : 'default'}
           minimumDate={minimumDate}
-          onChange={handlePicked}
+          onValueChange={(_event, date) => handlePicked(date)}
+          onDismiss={() => setPickerOpen(false)}
         />
       ) : null}
     </View>

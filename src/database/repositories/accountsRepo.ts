@@ -1,4 +1,4 @@
-import { getDb } from '../client';
+import { withDb } from '../client';
 import { uid } from '@/utils/uid';
 import { invalidateDb } from '@/store/dbVersion';
 import type { Account, AccountType, AccountWithBalance } from '@/types';
@@ -59,78 +59,82 @@ export interface AccountInput {
 }
 
 export const accountsRepo = {
-  async list(includeArchived = false): Promise<AccountWithBalance[]> {
-    const db = await getDb();
-    const rows = await db.getAllAsync<AccountRow>(
-      `SELECT a.*, ${BALANCE_SQL} FROM accounts a
-       ${includeArchived ? '' : 'WHERE a.is_archived = 0'}
-       ORDER BY a.is_archived ASC, a.created_at ASC`,
-    );
-    return rows.map((r) => ({ ...mapRow(r), balance: r.balance ?? r.initial_balance }));
+  list(includeArchived = false): Promise<AccountWithBalance[]> {
+    return withDb(async (db) => {
+      const rows = await db.getAllAsync<AccountRow>(
+        `SELECT a.*, ${BALANCE_SQL} FROM accounts a
+         ${includeArchived ? '' : 'WHERE a.is_archived = 0'}
+         ORDER BY a.is_archived ASC, a.created_at ASC`,
+      );
+      return rows.map((r) => ({ ...mapRow(r), balance: r.balance ?? r.initial_balance }));
+    });
   },
 
-  async getById(id: string): Promise<AccountWithBalance | null> {
-    const db = await getDb();
-    const row = await db.getFirstAsync<AccountRow>(
-      `SELECT a.*, ${BALANCE_SQL} FROM accounts a WHERE a.id = ?`,
-      [id],
-    );
-    return row ? { ...mapRow(row), balance: row.balance ?? row.initial_balance } : null;
+  getById(id: string): Promise<AccountWithBalance | null> {
+    return withDb(async (db) => {
+      const row = await db.getFirstAsync<AccountRow>(
+        `SELECT a.*, ${BALANCE_SQL} FROM accounts a WHERE a.id = ?`,
+        [id],
+      );
+      return row ? { ...mapRow(row), balance: row.balance ?? row.initial_balance } : null;
+    });
   },
 
-  async totalBalance(): Promise<number> {
-    const db = await getDb();
-    const row = await db.getFirstAsync<{ total: number | null }>(
-      `SELECT SUM(balance) AS total FROM (
-         SELECT ${BALANCE_SQL} FROM accounts a WHERE a.is_archived = 0 AND a.include_in_total = 1
-       )`,
-    );
-    return row?.total ?? 0;
+  totalBalance(): Promise<number> {
+    return withDb(async (db) => {
+      const row = await db.getFirstAsync<{ total: number | null }>(
+        `SELECT SUM(balance) AS total FROM (
+           SELECT ${BALANCE_SQL} FROM accounts a WHERE a.is_archived = 0 AND a.include_in_total = 1
+         )`,
+      );
+      return row?.total ?? 0;
+    });
   },
 
   async create(input: AccountInput): Promise<string> {
-    const db = await getDb();
     const id = uid();
-    await db.runAsync(
-      `INSERT INTO accounts (id, name, type, currency, initial_balance, color, icon, credit_limit, include_in_total, is_archived, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
-      [id, input.name, input.type, input.currency, input.initialBalance, input.color, input.icon,
-        input.creditLimit, input.includeInTotal ? 1 : 0, new Date().toISOString()],
+    await withDb((db) =>
+      db.runAsync(
+        `INSERT INTO accounts (id, name, type, currency, initial_balance, color, icon, credit_limit, include_in_total, is_archived, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
+        [id, input.name, input.type, input.currency, input.initialBalance, input.color, input.icon,
+          input.creditLimit, input.includeInTotal ? 1 : 0, new Date().toISOString()],
+      ),
     );
     invalidateDb();
     return id;
   },
 
   async update(id: string, input: AccountInput): Promise<void> {
-    const db = await getDb();
-    await db.runAsync(
-      `UPDATE accounts SET name = ?, type = ?, currency = ?, initial_balance = ?, color = ?, icon = ?, credit_limit = ?, include_in_total = ? WHERE id = ?`,
-      [input.name, input.type, input.currency, input.initialBalance, input.color, input.icon,
-        input.creditLimit, input.includeInTotal ? 1 : 0, id],
+    await withDb((db) =>
+      db.runAsync(
+        `UPDATE accounts SET name = ?, type = ?, currency = ?, initial_balance = ?, color = ?, icon = ?, credit_limit = ?, include_in_total = ? WHERE id = ?`,
+        [input.name, input.type, input.currency, input.initialBalance, input.color, input.icon,
+          input.creditLimit, input.includeInTotal ? 1 : 0, id],
+      ),
     );
     invalidateDb();
   },
 
   async setArchived(id: string, archived: boolean): Promise<void> {
-    const db = await getDb();
-    await db.runAsync('UPDATE accounts SET is_archived = ? WHERE id = ?', [archived ? 1 : 0, id]);
+    await withDb((db) => db.runAsync('UPDATE accounts SET is_archived = ? WHERE id = ?', [archived ? 1 : 0, id]));
     invalidateDb();
   },
 
-  async transactionCount(id: string): Promise<number> {
-    const db = await getDb();
-    const row = await db.getFirstAsync<{ n: number }>(
-      'SELECT COUNT(*) AS n FROM transactions WHERE account_id = ? OR to_account_id = ?',
-      [id, id],
-    );
-    return row?.n ?? 0;
+  transactionCount(id: string): Promise<number> {
+    return withDb(async (db) => {
+      const row = await db.getFirstAsync<{ n: number }>(
+        'SELECT COUNT(*) AS n FROM transactions WHERE account_id = ? OR to_account_id = ?',
+        [id, id],
+      );
+      return row?.n ?? 0;
+    });
   },
 
   /** Deletes only when the account has no transactions. Returns false otherwise. */
   async deleteIfEmpty(id: string): Promise<boolean> {
     if ((await this.transactionCount(id)) > 0) return false;
-    const db = await getDb();
-    await db.runAsync('DELETE FROM accounts WHERE id = ?', [id]);
+    await withDb((db) => db.runAsync('DELETE FROM accounts WHERE id = ?', [id]));
     invalidateDb();
     return true;
   },

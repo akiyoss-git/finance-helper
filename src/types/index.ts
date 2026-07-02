@@ -126,6 +126,12 @@ export interface RecurringTransaction {
   accountId: string;
   frequency: Frequency;
   nextRunDate: string;
+  /** For weekly templates: JS getDay() values (0=Sun..6=Sat). Empty/null = every 7 days. */
+  weekdays: number[] | null;
+  /** Loan tracking: total debt amount to repay (credit payments). */
+  totalDebt: number | null;
+  /** Loan tracking: date of the final payment; the template deactivates after it. */
+  endDate: string | null;
   comment: string | null;
   isActive: boolean;
 }

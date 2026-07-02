@@ -25,6 +25,26 @@ export function getDb(): Promise<SQLite.SQLiteDatabase> {
   return dbPromise;
 }
 
+let queueTail: Promise<unknown> = Promise.resolve();
+
+/**
+ * Runs a DB operation on the shared connection, serialized with every other
+ * operation. expo-sqlite crashes with "Cannot use shared object that was
+ * already released" when statements are prepared concurrently on one
+ * connection, so all repository access goes through this queue.
+ *
+ * Never call withDb from inside another withDb callback — compose at the
+ * repository-method level instead (sequential awaits are fine).
+ */
+export function withDb<T>(op: (db: SQLite.SQLiteDatabase) => Promise<T>): Promise<T> {
+  const result = queueTail.then(() => getDb()).then(op);
+  queueTail = result.then(
+    () => undefined,
+    () => undefined,
+  );
+  return result;
+}
+
 /** Drops the cached connection (used after a full data wipe/restore). */
 export function resetDbConnection(): void {
   dbPromise = null;

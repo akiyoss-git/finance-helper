@@ -69,13 +69,25 @@ eas build -p android --profile preview   # APK для теста
 eas build -p android                     # AAB для Google Play
 ```
 
-Вариант 2 — **локальная сборка** (нужен Android SDK + JDK 17):
+Вариант 2 — **локальная сборка** (быстрее, чем ждать очередь EAS free tier). Нужны Android SDK и JDK 17+ — если установлена Android Studio, всё уже есть. Переменные окружения (один раз):
 
-```bash
-npx expo prebuild -p android   # генерирует нативный проект android/
-cd android
-./gradlew assembleRelease      # APK: android/app/build/outputs/apk/release/
+```powershell
+setx JAVA_HOME "C:\Program Files\Android\Android Studio\jbr"
+setx ANDROID_HOME "$env:LOCALAPPDATA\Android\Sdk"
 ```
+
+Сборка (в новом терминале после setx):
+
+```powershell
+npx expo prebuild -p android          # генерирует нативный проект android/ (один раз)
+cd android
+.\gradlew assembleRelease "-PreactNativeArchitectures=arm64-v8a"
+# APK: android\app\build\outputs\apk\release\app-release.apk
+```
+
+`-PreactNativeArchitectures=arm64-v8a` собирает только под arm64 (~в 2.5 раза меньше APK); уберите параметр, если нужна поддержка очень старых устройств. Папка `android/` в .gitignore — она генерируется заново через `npx expo prebuild -p android --clean` при изменении плагинов в app.json.
+
+⚠️ Локальный release подписывается **debug-ключом** (стандарт шаблона RN) — его подпись отличается от EAS-сборок: поверх APK из EAS он не встанет, сначала удалите приложение (или наоборот). Для Google Play используйте только EAS `production`.
 
 ## Что реализовано
 

@@ -17,6 +17,7 @@ export const DEFAULT_CATEGORIES: DefaultCategory[] = [
   { name: 'Жильё', nameEn: 'Housing', type: 'expense', icon: 'House', color: '#8B5CF6', budgetPercent: 30 },
   { name: 'Аптеки/Здоровье', nameEn: 'Health', type: 'expense', icon: 'HeartPulse', color: '#F43F5E' },
   { name: 'Подписки', nameEn: 'Subscriptions', type: 'expense', icon: 'Smartphone', color: '#818CF8' },
+  { name: 'Моб. телефон', nameEn: 'Mobile phone', type: 'expense', icon: 'Phone', color: '#0EA5E9' },
   { name: 'Покупки', nameEn: 'Shopping', type: 'expense', icon: 'ShoppingCart', color: '#EC4899' },
   { name: 'Развлечения', nameEn: 'Entertainment', type: 'expense', icon: 'Gamepad2', color: '#22C55E', budgetPercent: 15 },
   { name: 'Подарки', nameEn: 'Gifts', type: 'expense', icon: 'Gift', color: '#F97316' },
@@ -25,7 +26,7 @@ export const DEFAULT_CATEGORIES: DefaultCategory[] = [
   { name: 'Образование', nameEn: 'Education', type: 'expense', icon: 'BookOpen', color: '#06B6D4' },
   { name: 'Отдых', nameEn: 'Vacation', type: 'expense', icon: 'TreePalm', color: '#14B8A6' },
   { name: 'Кредиты (платежи)', nameEn: 'Loan payments', type: 'expense', icon: 'CreditCard', color: '#6366F1' },
-  { name: 'Накопления', nameEn: 'Savings', type: 'expense', icon: 'PiggyBank', color: '#4ADE80', budgetPercent: 10 },
+  { name: 'Накопления на цели', nameEn: 'Goal savings', type: 'expense', icon: 'PiggyBank', color: '#4ADE80', budgetPercent: 10 },
   { name: 'Другое', nameEn: 'Other', type: 'expense', icon: 'Ellipsis', color: '#6B7280' },
   // Income
   { name: 'Зарплата', nameEn: 'Salary', type: 'income', icon: 'Banknote', color: '#22C55E' },
@@ -38,7 +39,10 @@ export const DEFAULT_CATEGORIES: DefaultCategory[] = [
 ];
 
 /** Category used for goal contributions (matched by this name). */
-export const SAVINGS_CATEGORY_NAME = 'Накопления';
+export const SAVINGS_CATEGORY_NAME = 'Накопления на цели';
+
+/** Loan-payments category: its recurring templates are shown on the dashboard. */
+export const CREDIT_CATEGORY_NAME = 'Кредиты (платежи)';
 
 export const ACCOUNT_TYPE_ICONS: Record<AccountType, string> = {
   cash: 'Banknote',
@@ -81,7 +85,7 @@ export const FREQUENCIES: Frequency[] = ['daily', 'weekly', 'monthly', 'yearly']
 
 /** Icons offered in the category icon picker. */
 export const CATEGORY_ICON_CHOICES: string[] = [
-  'Utensils', 'Car', 'House', 'HeartPulse', 'Smartphone', 'ShoppingCart', 'Gamepad2', 'Gift',
+  'Utensils', 'Car', 'House', 'HeartPulse', 'Smartphone', 'Phone', 'ShoppingCart', 'Gamepad2', 'Gift',
   'Baby', 'Dog', 'BookOpen', 'TreePalm', 'CreditCard', 'PiggyBank', 'Banknote', 'Briefcase',
   'Tag', 'Percent', 'Undo2', 'Wallet', 'Landmark', 'Plane', 'GraduationCap', 'Coins',
   'Armchair', 'Users', 'TrendingUp', 'Sparkles', 'ShieldCheck', 'Ellipsis',

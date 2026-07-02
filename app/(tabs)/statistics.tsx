@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { View } from 'react-native';
+import { Pressable, View } from 'react-native';
 import { Screen } from '@/components/ui/Screen';
 import { AppText } from '@/components/ui/AppText';
 import { Card } from '@/components/ui/Card';
+import { Icon } from '@/components/ui/Icon';
 import { SegmentedControl } from '@/components/ui/SegmentedControl';
 import { Skeleton } from '@/components/ui/Skeleton';
 import { EmptyState } from '@/components/ui/EmptyState';
@@ -22,35 +23,43 @@ import {
   addDaysISO,
   currentMonthKey,
   daysBetween,
+  formatMonthKey,
   monthName,
   monthRange,
   shiftMonthKey,
   todayISO,
 } from '@/utils/dates';
+import { haptics } from '@/hooks/useHaptics';
 
 type Period = 'week' | 'month' | 'year';
 
-function rangeFor(period: Period): { from: string; to: string } {
+function rangeFor(period: Period, monthKey: string): { from: string; to: string } {
   const today = todayISO();
   if (period === 'week') return { from: addDaysISO(today, -6), to: today };
-  if (period === 'month') return monthRange(currentMonthKey());
+  if (period === 'month') return monthRange(monthKey);
   return { from: `${today.slice(0, 4)}-01-01`, to: today };
 }
 
-async function loadStats(period: Period) {
-  const { from, to } = rangeFor(period);
-  const month = currentMonthKey();
-  const prevMonth = shiftMonthKey(month, -1);
-  const [totals, daily, monthly, breakdown, top, avgCheck, prevTotals] = await Promise.all([
-    transactionsRepo.totals(from, to),
-    transactionsRepo.dailyExpenses(from, to),
-    transactionsRepo.monthlyDynamics(Number(todayISO().slice(0, 4))),
-    transactionsRepo.categoryBreakdown(from, to),
-    transactionsRepo.topExpenses(from, to, 5),
-    transactionsRepo.averageCheck(from, to),
-    transactionsRepo.monthTotals(prevMonth),
-  ]);
-  return { from, to, totals, daily, monthly, breakdown, top, avgCheck, prevTotals, prevMonth };
+async function loadStats(period: Period, monthKey: string) {
+  const { from, to } = rangeFor(period, monthKey);
+  const compareMonth = period === 'month' ? monthKey : currentMonthKey();
+  const prevMonth = shiftMonthKey(compareMonth, -1);
+  const [totals, daily, monthly, breakdown, incomeBreakdown, top, avgCheck, compareTotals, prevTotals] =
+    await Promise.all([
+      transactionsRepo.totals(from, to),
+      transactionsRepo.dailyExpenses(from, to),
+      transactionsRepo.monthlyDynamics(Number(todayISO().slice(0, 4))),
+      transactionsRepo.categoryBreakdown(from, to, 'expense'),
+      transactionsRepo.categoryBreakdown(from, to, 'income'),
+      transactionsRepo.topExpenses(from, to, 5),
+      transactionsRepo.averageCheck(from, to),
+      transactionsRepo.monthTotals(compareMonth),
+      transactionsRepo.monthTotals(prevMonth),
+    ]);
+  return {
+    from, to, totals, daily, monthly, breakdown, incomeBreakdown, top, avgCheck,
+    compareMonth, compareTotals, prevMonth, prevTotals,
+  };
 }
 
 export default function StatisticsScreen() {
@@ -59,9 +68,19 @@ export default function StatisticsScreen() {
   const currency = useSettings((s) => s.currency);
   const symbol = currencySymbol(currency);
   const [period, setPeriod] = useState<Period>('month');
-  const { data, loading } = useDbQuery(() => loadStats(period), [period]);
+  const [monthKey, setMonthKey] = useState(currentMonthKey());
+  const { data, loading } = useDbQuery(() => loadStats(period, monthKey), [period, monthKey]);
 
   const days = data ? Math.max(1, daysBetween(data.from, data.to) + 1) : 1;
+  const isCurrentMonth = monthKey === currentMonthKey();
+
+  const shiftMonth = (delta: number) => {
+    haptics.selection();
+    setMonthKey((k) => {
+      const next = shiftMonthKey(k, delta);
+      return next > currentMonthKey() ? k : next;
+    });
+  };
 
   return (
     <Screen bottomInset={40}>
@@ -78,6 +97,33 @@ export default function StatisticsScreen() {
           onChange={setPeriod}
         />
       </View>
+
+      {/* Month navigation (period = month) */}
+      {period === 'month' ? (
+        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 12 }}>
+          <Pressable
+            onPress={() => shiftMonth(-1)}
+            style={{
+              width: 36, height: 36, borderRadius: 12, backgroundColor: colors.surface,
+              borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center',
+            }}
+          >
+            <Icon name="ChevronLeft" size={18} color={colors.textSecondary} />
+          </Pressable>
+          <AppText size={15} weight="700">{formatMonthKey(monthKey, lang, true)}</AppText>
+          <Pressable
+            onPress={() => shiftMonth(1)}
+            disabled={isCurrentMonth}
+            style={{
+              width: 36, height: 36, borderRadius: 12, backgroundColor: colors.surface,
+              borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center',
+              opacity: isCurrentMonth ? 0.35 : 1,
+            }}
+          >
+            <Icon name="ChevronRight" size={18} color={colors.textSecondary} />
+          </Pressable>
+        </View>
+      ) : null}
 
       {loading || !data ? (
         <View style={{ marginTop: 16, gap: 16 }}>
@@ -158,12 +204,40 @@ export default function StatisticsScreen() {
             )}
           </Card>
 
-          {/* Top categories */}
-          {data.breakdown.length > 0 ? (
-            <Card style={{ marginTop: 16 }}>
-              <AppText size={15} weight="700" style={{ marginBottom: 14 }}>{t.stats_top_categories}</AppText>
+          {/* Category totals: income + expense (monthly / yearly summaries) */}
+          <AppText size={13} weight="700" color={colors.textSecondary} style={{ letterSpacing: 0.5, marginTop: 22, marginBottom: 2 }}>
+            {t.stats_category_totals}
+          </AppText>
+
+          {data.incomeBreakdown.length > 0 ? (
+            <Card style={{ marginTop: 12 }}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 14 }}>
+                <AppText size={15} weight="700">{t.stats_income_by_category}</AppText>
+                <AppText size={13} weight="700" color={colors.greenLight} mono>
+                  {formatMoney(data.totals.income, symbol, { explicitPlus: true })}
+                </AppText>
+              </View>
               <RankBars
-                items={data.breakdown.slice(0, 5).map((cat) => ({
+                items={data.incomeBreakdown.map((cat) => ({
+                  label: cat.name,
+                  valueLabel: formatMoney(cat.total, symbol),
+                  fraction: cat.total / (data.incomeBreakdown[0]?.total ?? 1),
+                  color: cat.color,
+                }))}
+              />
+            </Card>
+          ) : null}
+
+          {data.breakdown.length > 0 ? (
+            <Card style={{ marginTop: 12 }}>
+              <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 14 }}>
+                <AppText size={15} weight="700">{t.stats_expense_by_category}</AppText>
+                <AppText size={13} weight="700" color={colors.redLight} mono>
+                  {formatMoney(-data.totals.expense, symbol)}
+                </AppText>
+              </View>
+              <RankBars
+                items={data.breakdown.map((cat) => ({
                   label: cat.name,
                   valueLabel: formatMoney(cat.total, symbol),
                   fraction: cat.total / (data.breakdown[0]?.total ?? 1),
@@ -233,8 +307,8 @@ export default function StatisticsScreen() {
             </AppText>
             <PairedBars
               groups={[
-                { label: t.stats_incomes, a: data.prevTotals.income, b: data.totals.income },
-                { label: t.stats_expenses, a: data.prevTotals.expense, b: data.totals.expense },
+                { label: t.stats_incomes, a: data.prevTotals.income, b: data.compareTotals.income },
+                { label: t.stats_expenses, a: data.prevTotals.expense, b: data.compareTotals.expense },
               ]}
               colorA={colors.textMuted}
               colorB={colors.blue}
@@ -248,7 +322,7 @@ export default function StatisticsScreen() {
               </View>
               <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                 <View style={{ width: 9, height: 9, borderRadius: 3, backgroundColor: colors.blue }} />
-                <AppText size={11} weight="600" color={colors.textSecondary}>{monthName(currentMonthKey(), lang)}</AppText>
+                <AppText size={11} weight="600" color={colors.textSecondary}>{monthName(data.compareMonth, lang)}</AppText>
               </View>
             </View>
           </Card>
