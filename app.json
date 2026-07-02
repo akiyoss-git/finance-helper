@@ -1,0 +1,54 @@
+{
+  "expo": {
+    "name": "Личный бюджет",
+    "slug": "finance-helper",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "scheme": "finance-helper",
+    "userInterfaceStyle": "automatic",
+    "backgroundColor": "#0D0F14",
+    "splash": {
+      "backgroundColor": "#0D0F14",
+      "resizeMode": "contain",
+      "image": "./assets/splash-icon.png"
+    },
+    "ios": {
+      "supportsTablet": true
+    },
+    "android": {
+      "package": "com.sawer.financehelper",
+      "adaptiveIcon": {
+        "backgroundColor": "#0D0F14",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      "expo-router",
+      "expo-sqlite",
+      "expo-sharing",
+      "expo-font",
+      "@react-native-community/datetimepicker",
+      [
+        "expo-notifications",
+        {
+          "color": "#3B82F6"
+        }
+      ],
+      "expo-splash-screen"
+    ],
+    "extra": {
+      "router": {},
+      "eas": {
+        "projectId": "f3b0d07f-3869-4117-9e37-580332ae050b"
+      }
+    },
+    "owner": "akiyosss-team"
+  }
+}
