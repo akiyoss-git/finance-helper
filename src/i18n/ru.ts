@@ -256,6 +256,7 @@ export const ru = {
   tx_select_account: 'Выберите счёт',
   tx_amount_required: 'Введите сумму',
   tx_added: 'Операция добавлена',
+  tx_credit_recurring_hint: 'Платежи по кредитам всегда повторяющиеся',
   tx_transfer_label: 'Перевод',
 
   // Recurring

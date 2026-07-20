@@ -244,6 +244,7 @@ export const en: Dict = {
   tx_select_account: 'Select account',
   tx_amount_required: 'Enter amount',
   tx_added: 'Transaction added',
+  tx_credit_recurring_hint: 'Loan payments are always recurring',
   tx_transfer_label: 'Transfer',
 
   recurring_title: 'Recurring payments',

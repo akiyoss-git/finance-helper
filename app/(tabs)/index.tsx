@@ -52,9 +52,14 @@ async function loadDashboard() {
       budgetsRepo.progress(month),
       recurringRepo.list(),
     ]);
-  // Dashboard shows only loan payments: every active template in the credit category.
+  // Dashboard shows only loan payments: credit-category templates plus any
+  // template explicitly marked as a loan (total debt or end date filled in).
   const creditPayments = recurring
-    .filter((r) => r.isActive && r.categoryName === CREDIT_CATEGORY_NAME)
+    .filter(
+      (r) =>
+        r.isActive &&
+        (r.categoryName === CREDIT_CATEGORY_NAME || (r.totalDebt !== null && r.totalDebt > 0) || r.endDate !== null),
+    )
     .sort((a, b) => a.nextRunDate.localeCompare(b.nextRunDate));
   const creditPaid = await transactionsRepo.sumByRecurringIds(creditPayments.map((r) => r.id));
   return { month, total, accounts, totals, breakdown, weekly, recent, goal, budgetProgress, creditPayments, creditPaid };

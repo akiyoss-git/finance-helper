@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { Pressable, View } from 'react-native';
 import { useRouter } from 'expo-router';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -12,6 +12,7 @@ import { ProgressBar } from '@/components/ui/ProgressBar';
 import { SkeletonList } from '@/components/ui/Skeleton';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { FAB } from '@/components/ui/FAB';
+import { BottomSheet } from '@/components/ui/BottomSheet';
 import { radii, tint } from '@/theme/tokens';
 import { useTheme } from '@/theme/ThemeProvider';
 import { useT } from '@/i18n';
@@ -23,6 +24,7 @@ import { formatMoney } from '@/utils/money';
 import { currencySymbol } from '@/constants';
 import { forecastGoalDate } from '@/features/goals/forecast';
 import { formatDateShort } from '@/utils/dates';
+import { haptics } from '@/hooks/useHaptics';
 import type { Goal, Priority } from '@/types';
 
 function priorityBadge(priority: Priority, t: { priority_low: string; priority_medium: string; priority_high: string }) {
@@ -43,8 +45,10 @@ export default function GoalsScreen() {
   const currency = useSettings((s) => s.currency);
   const symbol = currencySymbol(currency);
 
+  const [addOpen, setAddOpen] = useState(false);
+
   const { data, loading } = useDbQuery(async () => {
-    const [goals, purchases] = await Promise.all([goalsRepo.list(), purchasesRepo.listActive()]);
+    const [goals, purchases] = await Promise.all([goalsRepo.list(), purchasesRepo.list()]);
     const contributions = goals[0] ? await goalsRepo.contributions(goals[0].id) : [];
     return { goals, purchases, heroContributions: contributions };
   });
@@ -164,36 +168,85 @@ export default function GoalsScreen() {
               </View>
             ) : null}
 
-            {/* Big purchases (link section, spec 6.6/6.8) */}
+            {/* Big purchases: full list (spec 6.6/6.8) */}
             {data.purchases.length > 0 ? (
               <>
-                <Pressable onPress={() => router.push('/purchase' as never)}>
-                  <AppText size={13} weight="700" color={colors.textSecondary} style={{ letterSpacing: 0.5, marginTop: 24, marginBottom: 12 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 24, marginBottom: 12 }}>
+                  <AppText size={13} weight="700" color={colors.textSecondary} style={{ letterSpacing: 0.5 }}>
                     {t.goals_purchases}
                   </AppText>
-                </Pressable>
+                  <Pressable onPress={() => router.push('/purchase/add' as never)}>
+                    <AppText size={13} weight="600" color={colors.blue}>{t.add}</AppText>
+                  </Pressable>
+                </View>
                 <View style={{ gap: 12 }}>
-                  {data.purchases.slice(0, 3).map((purchase) => (
-                    <Pressable key={purchase.id} onPress={() => router.push(`/purchase/${purchase.id}` as never)}>
-                      <Card padding={14} radius={radii.lg}>
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 10 }}>
-                          <IconBadge name="ShoppingBag" color={colors.blue} box={38} size={18} radius={12} />
-                          <AppText size={14} weight="600" style={{ flex: 1 }} numberOfLines={1}>{purchase.title}</AppText>
-                          <AppText size={12} weight="600" color={colors.textSecondary} mono>
-                            {formatMoney(purchase.savedAmount, symbol, { bare: true })} / {formatMoney(purchase.cost, symbol, { bare: true })}
-                          </AppText>
-                        </View>
-                        <ProgressBar progress={purchase.savedAmount / Math.max(1, purchase.cost)} color={colors.blue} height={6} />
-                      </Card>
-                    </Pressable>
-                  ))}
+                  {data.purchases.map((purchase) => {
+                    const done = purchase.status === 'completed' || purchase.status === 'cancelled';
+                    return (
+                      <Pressable key={purchase.id} onPress={() => router.push(`/purchase/${purchase.id}` as never)}>
+                        <Card padding={14} radius={radii.lg} style={{ opacity: done ? 0.55 : 1 }}>
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12, marginBottom: 10 }}>
+                            <IconBadge
+                              name="ShoppingBag"
+                              color={purchase.status === 'completed' ? colors.green : colors.blue}
+                              box={38}
+                              size={18}
+                              radius={12}
+                            />
+                            <AppText size={14} weight="600" style={{ flex: 1 }} numberOfLines={1}>{purchase.title}</AppText>
+                            <AppText size={12} weight="600" color={colors.textSecondary} mono>
+                              {formatMoney(purchase.savedAmount, symbol, { bare: true })} / {formatMoney(purchase.cost, symbol, { bare: true })}
+                            </AppText>
+                          </View>
+                          <ProgressBar
+                            progress={purchase.savedAmount / Math.max(1, purchase.cost)}
+                            color={purchase.status === 'completed' ? colors.green : colors.blue}
+                            height={6}
+                          />
+                        </Card>
+                      </Pressable>
+                    );
+                  })}
                 </View>
               </>
             ) : null}
           </>
         )}
       </Screen>
-      <FAB onPress={() => router.push('/goal/add' as never)} bottom={24} colors={['#8B5CF6', '#7C3AED']} />
+      <FAB onPress={() => setAddOpen(true)} bottom={24} colors={['#8B5CF6', '#7C3AED']} />
+
+      {/* Create: goal or big purchase */}
+      <BottomSheet visible={addOpen} onClose={() => setAddOpen(false)} title={t.add}>
+        <View style={{ gap: 10 }}>
+          {([
+            ['Target', colors.purple, t.goals_new, '/goal/add'],
+            ['ShoppingBag', colors.blue, t.purchases_new, '/purchase/add'],
+          ] as const).map(([icon, color, label, path]) => (
+            <Pressable
+              key={path}
+              onPress={() => {
+                haptics.selection();
+                setAddOpen(false);
+                setTimeout(() => router.push(path as never), 120);
+              }}
+              style={({ pressed }) => ({
+                flexDirection: 'row',
+                alignItems: 'center',
+                gap: 14,
+                backgroundColor: colors.surface,
+                borderWidth: 1,
+                borderColor: colors.border,
+                borderRadius: radii.lg,
+                padding: 15,
+                opacity: pressed ? 0.8 : 1,
+              })}
+            >
+              <IconBadge name={icon} color={color} box={44} size={21} />
+              <AppText size={15} weight="700">{label}</AppText>
+            </Pressable>
+          ))}
+        </View>
+      </BottomSheet>
     </View>
   );
 }

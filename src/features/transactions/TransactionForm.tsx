@@ -24,7 +24,7 @@ import { budgetsRepo } from '@/database/repositories/budgetsRepo';
 import { recurringRepo } from '@/database/repositories/recurringRepo';
 import { notifyBudgetExceeded, rescheduleNotifications } from '@/services/notifications';
 import { formatMoney, formatTyping, parseAmount } from '@/utils/money';
-import { currencySymbol, FREQUENCIES } from '@/constants';
+import { CREDIT_CATEGORY_NAME, currencySymbol, FREQUENCIES } from '@/constants';
 import { currentMonthKey, nextRunAfter, todayISO } from '@/utils/dates';
 import { haptics } from '@/hooks/useHaptics';
 import { showToast } from '@/store/toast';
@@ -81,6 +81,12 @@ export function TransactionForm({ existing, initialType, initialCategoryId }: Tr
   React.useEffect(() => {
     if (category && category.type !== type) setCategoryId(null);
   }, [type, category]);
+
+  // Credit payments are always recurring (user rule): force the toggle on.
+  const isCredit = category?.name === CREDIT_CATEGORY_NAME;
+  React.useEffect(() => {
+    if (isCredit && !existing) setRecurring(true);
+  }, [isCredit, existing]);
 
   const submit = async () => {
     const amount = parseAmount(raw.replace(',', '.')) ?? 0;
@@ -293,6 +299,7 @@ export function TransactionForm({ existing, initialType, initialCategoryId }: Tr
               </View>
               <Switch
                 value={recurring}
+                disabled={isCredit}
                 onValueChange={(v) => {
                   haptics.selection();
                   setRecurring(v);
@@ -301,6 +308,11 @@ export function TransactionForm({ existing, initialType, initialCategoryId }: Tr
                 thumbColor="#FFFFFF"
               />
             </View>
+            {isCredit ? (
+              <AppText size={11} color={colors.textMuted} style={{ paddingBottom: 8, marginTop: -2 }}>
+                {t.tx_credit_recurring_hint}
+              </AppText>
+            ) : null}
             {recurring ? (
               <View style={{ paddingBottom: 10, gap: 10 }}>
                 <SegmentedControl<Frequency>

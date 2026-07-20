@@ -24,7 +24,7 @@ import { accountsRepo } from '@/database/repositories/accountsRepo';
 import { rescheduleNotifications } from '@/services/notifications';
 import { parseAmount } from '@/utils/money';
 import { todayISO } from '@/utils/dates';
-import { CREDIT_CATEGORY_NAME, FREQUENCIES } from '@/constants';
+import { FREQUENCIES } from '@/constants';
 import { haptics } from '@/hooks/useHaptics';
 import { showToast } from '@/store/toast';
 import type { Frequency, RecurringListItem } from '@/types';
@@ -54,7 +54,9 @@ export function RecurringForm({ existing }: { existing?: RecurringListItem }) {
 
   const category = categories?.find((c) => c.id === categoryId) ?? null;
   const account = accounts?.find((a) => a.id === accountId) ?? null;
-  const isCredit = category?.name === CREDIT_CATEGORY_NAME;
+  // Loan fields are available on every expense template (filling them puts
+  // the payment into the dashboard's КРЕДИТЫ section).
+  const showLoanFields = templateType === 'expense';
 
   React.useEffect(() => {
     if (!accountId && accounts && accounts.length > 0) setAccountId(accounts[0]?.id ?? null);
@@ -96,8 +98,8 @@ export function RecurringForm({ existing }: { existing?: RecurringListItem }) {
       frequency,
       nextRunDate,
       weekdays: frequency === 'weekly' && weekdays.length > 0 ? weekdays : null,
-      totalDebt: isCredit ? (parseAmount(totalDebtText) ?? null) : (existing?.totalDebt ?? null),
-      endDate: isCredit ? (endDate || null) : (existing?.endDate ?? null),
+      totalDebt: showLoanFields ? (parseAmount(totalDebtText) ?? null) : null,
+      endDate: showLoanFields ? (endDate || null) : null,
       comment: comment.trim() || null,
     };
     if (existing) {
@@ -201,8 +203,8 @@ export function RecurringForm({ existing }: { existing?: RecurringListItem }) {
           accentColor={colors.purple}
         />
 
-        {/* Loan tracking fields — shown for the credit-payments category */}
-        {isCredit ? (
+        {/* Loan tracking fields — available on any expense template */}
+        {showLoanFields ? (
           <>
             <Input
               label={t.recurring_total_debt}
